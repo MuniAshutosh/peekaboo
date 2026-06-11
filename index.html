@@ -1,0 +1,207 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Swarm MVP BLE Scanner</title>
+
+<style>
+:root{
+    --bg:#050806;
+    --panel:#0c1310;
+    --green:#3cff93;
+    --border:#1d3f2e;
+    --text:#e3ffee;
+}
+body{
+    margin:0;
+    background:var(--bg);
+    color:var(--text);
+    font-family:system-ui,sans-serif;
+}
+.container{
+    max-width:900px;
+    margin:auto;
+    padding:20px;
+}
+.card{
+    background:var(--panel);
+    border:1px solid var(--border);
+    border-radius:12px;
+    padding:16px;
+    margin-bottom:16px;
+}
+button{
+    padding:12px 18px;
+    border:none;
+    border-radius:8px;
+    background:var(--green);
+    color:black;
+    font-weight:700;
+    cursor:pointer;
+}
+table{
+    width:100%;
+    border-collapse:collapse;
+}
+th,td{
+    text-align:left;
+    padding:8px;
+    border-bottom:1px solid #173322;
+    font-size:14px;
+}
+.status{
+    margin-top:12px;
+    color:var(--green);
+}
+small{
+    opacity:.8;
+}
+</style>
+</head>
+<body>
+
+<div class="container">
+
+    <div class="card">
+        <h2>Swarm MVP BLE Scanner</h2>
+
+        <button id="scanBtn">
+            Start BLE Scan
+        </button>
+
+        <div class="status" id="status">
+            Idle
+        </div>
+
+        <small>
+            Requires HTTPS + Android Chrome with Web Bluetooth support.
+        </small>
+    </div>
+
+    <div class="card">
+        <h3>Discovered Advertisements</h3>
+
+        <table>
+            <thead>
+            <tr>
+                <th>Name</th>
+                <th>ID</th>
+                <th>RSSI</th>
+                <th>TX Power</th>
+                <th>Seen</th>
+            </tr>
+            </thead>
+            <tbody id="devices"></tbody>
+        </table>
+    </div>
+
+</div>
+
+<script>
+
+const devices = new Map();
+
+const tbody = document.getElementById("devices");
+const statusEl = document.getElementById("status");
+
+function render(){
+
+    tbody.innerHTML = "";
+
+    [...devices.values()]
+    .sort((a,b)=>b.rssi-a.rssi)
+    .forEach(device=>{
+
+        const tr=document.createElement("tr");
+
+        tr.innerHTML=`
+            <td>${device.name}</td>
+            <td>${device.id}</td>
+            <td>${device.rssi}</td>
+            <td>${device.txPower ?? "-"}</td>
+            <td>${device.lastSeen}</td>
+        `;
+
+        tbody.appendChild(tr);
+    });
+}
+
+async function startScan(){
+
+    if(!navigator.bluetooth){
+
+        statusEl.textContent =
+            "navigator.bluetooth unavailable";
+
+        return;
+    }
+
+    if(!navigator.bluetooth.requestLEScan){
+
+        statusEl.textContent =
+            "requestLEScan unsupported";
+
+        return;
+    }
+
+    try{
+
+        statusEl.textContent =
+            "Requesting scan permission...";
+
+        await navigator.bluetooth.requestLEScan({
+            acceptAllAdvertisements:true
+        });
+
+        statusEl.textContent =
+            "Scanning... move near BLE devices";
+
+        navigator.bluetooth.addEventListener(
+            "advertisementreceived",
+            event=>{
+
+                const id=
+                    event.device.id ||
+                    "unknown";
+
+                devices.set(id,{
+                    id,
+                    name:
+                        event.device.name ||
+                        "Unnamed Device",
+                    rssi:event.rssi,
+                    txPower:event.txPower,
+                    lastSeen:new Date()
+                        .toLocaleTimeString()
+                });
+
+                render();
+
+                console.log(
+                    "Advertisement",
+                    event
+                );
+            }
+        );
+
+    }catch(err){
+
+        statusEl.textContent =
+            "Error: " + err.message;
+
+        console.error(err);
+    }
+}
+
+document
+.getElementById("scanBtn")
+.addEventListener(
+    "click",
+    startScan
+);
+
+</script>
+
+</body>
+</html>
