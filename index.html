@@ -1,61 +1,126 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Swarm MVP BLE Scanner</title>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1.0">
+<title>Swarm AirTag MVP Diagnostics</title>
 
 <style>
 :root{
     --bg:#050806;
-    --panel:#0c1310;
+    --panel:#0c1210;
+    --panel2:#101815;
     --green:#3cff93;
-    --border:#1d3f2e;
-    --text:#e3ffee;
+    --yellow:#ffd24d;
+    --red:#ff5b5b;
+    --border:#1b3d2c;
+    --text:#e7fff0;
 }
+
+*{
+    box-sizing:border-box;
+}
+
 body{
     margin:0;
     background:var(--bg);
     color:var(--text);
     font-family:system-ui,sans-serif;
 }
+
 .container{
-    max-width:900px;
+    max-width:1200px;
     margin:auto;
     padding:20px;
 }
+
+h1{
+    color:var(--green);
+}
+
+.grid{
+    display:grid;
+    grid-template-columns:1fr 1fr;
+    gap:20px;
+}
+
 .card{
-    background:var(--panel);
+    background:linear-gradient(
+        180deg,
+        var(--panel),
+        var(--panel2)
+    );
     border:1px solid var(--border);
     border-radius:12px;
     padding:16px;
-    margin-bottom:16px;
 }
+
 button{
-    padding:12px 18px;
     border:none;
-    border-radius:8px;
+    padding:12px 20px;
     background:var(--green);
     color:black;
     font-weight:700;
+    border-radius:8px;
     cursor:pointer;
 }
+
+button:hover{
+    filter:brightness(1.1);
+}
+
 table{
     width:100%;
     border-collapse:collapse;
 }
+
 th,td{
+    padding:10px;
     text-align:left;
-    padding:8px;
-    border-bottom:1px solid #173322;
+    border-bottom:1px solid #183625;
     font-size:14px;
 }
-.status{
-    margin-top:12px;
+
+.pass{
     color:var(--green);
+    font-weight:bold;
 }
-small{
-    opacity:.8;
+
+.fail{
+    color:var(--red);
+    font-weight:bold;
+}
+
+.warn{
+    color:var(--yellow);
+    font-weight:bold;
+}
+
+#overall{
+    margin-top:15px;
+    font-size:22px;
+    font-weight:700;
+}
+
+#devices{
+    max-height:500px;
+    overflow:auto;
+}
+
+.log{
+    font-family:monospace;
+    font-size:13px;
+    max-height:220px;
+    overflow:auto;
+    background:black;
+    padding:10px;
+    border-radius:8px;
+}
+
+@media(max-width:900px){
+    .grid{
+        grid-template-columns:1fr;
+    }
 }
 </style>
 </head>
@@ -63,143 +128,446 @@ small{
 
 <div class="container">
 
-    <div class="card">
-        <h2>Swarm MVP BLE Scanner</h2>
+<h1>Swarm AirTag MVP Readiness Test</h1>
 
-        <button id="scanBtn">
-            Start BLE Scan
-        </button>
+<div class="grid">
 
-        <div class="status" id="status">
-            Idle
-        </div>
+<div class="card">
 
-        <small>
-            Requires HTTPS + Android Chrome with Web Bluetooth support.
-        </small>
-    </div>
+<h2>Diagnostics</h2>
 
-    <div class="card">
-        <h3>Discovered Advertisements</h3>
+<table>
+<thead>
+<tr>
+<th>Requirement</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody id="diagnostics"></tbody>
+</table>
 
-        <table>
-            <thead>
-            <tr>
-                <th>Name</th>
-                <th>ID</th>
-                <th>RSSI</th>
-                <th>TX Power</th>
-                <th>Seen</th>
-            </tr>
-            </thead>
-            <tbody id="devices"></tbody>
-        </table>
-    </div>
+<div id="overall"></div>
+
+</div>
+
+<div class="card">
+
+<h2>BLE Scanner</h2>
+
+<button id="scanBtn">
+Start BLE Scan
+</button>
+
+<p id="scanStatus">
+Idle
+</p>
+
+</div>
+
+</div>
+
+<br>
+
+<div class="grid">
+
+<div class="card">
+
+<h2>Swarm Capability Status</h2>
+
+<table>
+<thead>
+<tr>
+<th>Feature</th>
+<th>Status</th>
+</tr>
+</thead>
+<tbody id="swarmStatus"></tbody>
+</table>
+
+</div>
+
+<div class="card">
+
+<h2>Event Log</h2>
+
+<div class="log" id="log"></div>
+
+</div>
+
+</div>
+
+<br>
+
+<div class="card">
+
+<h2>Discovered BLE Advertisements</h2>
+
+<div id="devices">
+
+<table>
+
+<thead>
+<tr>
+<th>Name</th>
+<th>ID</th>
+<th>RSSI</th>
+<th>TX Power</th>
+<th>Last Seen</th>
+</tr>
+</thead>
+
+<tbody id="deviceTable"></tbody>
+
+</table>
+
+</div>
+
+</div>
 
 </div>
 
 <script>
 
-const devices = new Map();
+const diagnosticsBody =
+document.getElementById("diagnostics");
 
-const tbody = document.getElementById("devices");
-const statusEl = document.getElementById("status");
+const swarmBody =
+document.getElementById("swarmStatus");
 
-function render(){
+const overall =
+document.getElementById("overall");
 
-    tbody.innerHTML = "";
+const logEl =
+document.getElementById("log");
 
-    [...devices.values()]
-    .sort((a,b)=>b.rssi-a.rssi)
-    .forEach(device=>{
+const deviceTable =
+document.getElementById("deviceTable");
 
-        const tr=document.createElement("tr");
+const devices =
+new Map();
 
-        tr.innerHTML=`
-            <td>${device.name}</td>
-            <td>${device.id}</td>
-            <td>${device.rssi}</td>
-            <td>${device.txPower ?? "-"}</td>
-            <td>${device.lastSeen}</td>
-        `;
+const swarmState = {
 
-        tbody.appendChild(tr);
-    });
+advertisementReception:false,
+
+scanPermission:false,
+
+scanStarted:false,
+
+orientationPermission:false
+};
+
+function log(message){
+
+const time =
+new Date().toLocaleTimeString();
+
+logEl.innerHTML =
+`[${time}] ${message}<br>` +
+logEl.innerHTML;
+}
+
+function addRow(parent,name,status){
+
+const tr =
+document.createElement("tr");
+
+const cls =
+status ? "pass" : "fail";
+
+tr.innerHTML = `
+<td>${name}</td>
+<td class="${cls}">
+${status ? "PASS" : "FAIL"}
+</td>
+`;
+
+parent.appendChild(tr);
+}
+
+function runDiagnostics(){
+
+diagnosticsBody.innerHTML="";
+
+const checks=[
+
+{
+name:"HTTPS Secure Context",
+ok:window.isSecureContext
+},
+
+{
+name:"Web Bluetooth",
+ok:!!navigator.bluetooth
+},
+
+{
+name:"BLE Scan API",
+ok:!!navigator.bluetooth?.requestLEScan
+},
+
+{
+name:"Device Orientation",
+ok:!!window.DeviceOrientationEvent
+},
+
+{
+name:"Magnetometer",
+ok:!!window.Magnetometer
+},
+
+{
+name:"Web Workers",
+ok:!!window.Worker
+},
+
+{
+name:"Local Storage",
+ok:!!window.localStorage
+}
+];
+
+let passed=0;
+
+checks.forEach(c=>{
+
+if(c.ok) passed++;
+
+addRow(
+diagnosticsBody,
+c.name,
+c.ok
+);
+
+});
+
+const score =
+Math.round(
+(passed/checks.length)*100
+);
+
+if(score===100){
+
+overall.textContent =
+`SWARM READY (${score}%)`;
+
+overall.className="pass";
+}
+else if(score>=70){
+
+overall.textContent =
+`PARTIALLY READY (${score}%)`;
+
+overall.className="warn";
+}
+else{
+
+overall.textContent =
+`NOT READY (${score}%)`;
+
+overall.className="fail";
+}
+}
+
+function renderSwarmStatus(){
+
+swarmBody.innerHTML="";
+
+const checks=[
+
+{
+name:"BLE Scan Started",
+ok:swarmState.scanStarted
+},
+
+{
+name:"BLE Scan Permission",
+ok:swarmState.scanPermission
+},
+
+{
+name:"Advertisement Reception",
+ok:swarmState.advertisementReception
+},
+
+{
+name:"Orientation Available",
+ok:!!window.DeviceOrientationEvent
+},
+
+{
+name:"Magnetometer Available",
+ok:!!window.Magnetometer
+}
+];
+
+checks.forEach(c=>{
+
+addRow(
+swarmBody,
+c.name,
+c.ok
+);
+
+});
+}
+
+function renderDevices(){
+
+deviceTable.innerHTML="";
+
+[...devices.values()]
+.sort((a,b)=>b.rssi-a.rssi)
+.forEach(d=>{
+
+const tr =
+document.createElement("tr");
+
+tr.innerHTML=`
+<td>${d.name}</td>
+<td>${d.id}</td>
+<td>${d.rssi}</td>
+<td>${d.txPower}</td>
+<td>${d.lastSeen}</td>
+`;
+
+deviceTable.appendChild(tr);
+
+});
 }
 
 async function startScan(){
 
-    if(!navigator.bluetooth){
+if(!window.isSecureContext){
 
-        statusEl.textContent =
-            "navigator.bluetooth unavailable";
+alert(
+"HTTPS required."
+);
+return;
+}
 
-        return;
-    }
+if(!navigator.bluetooth){
 
-    if(!navigator.bluetooth.requestLEScan){
+alert(
+"Web Bluetooth unavailable."
+);
+return;
+}
 
-        statusEl.textContent =
-            "requestLEScan unsupported";
+if(!navigator.bluetooth.requestLEScan){
 
-        return;
-    }
+alert(
+"BLE scanning unsupported."
+);
+return;
+}
 
-    try{
+try{
 
-        statusEl.textContent =
-            "Requesting scan permission...";
+log(
+"Requesting BLE scan permission..."
+);
 
-        await navigator.bluetooth.requestLEScan({
-            acceptAllAdvertisements:true
-        });
+await navigator.bluetooth.requestLEScan({
+acceptAllAdvertisements:true
+});
 
-        statusEl.textContent =
-            "Scanning... move near BLE devices";
+swarmState.scanStarted=true;
+swarmState.scanPermission=true;
 
-        navigator.bluetooth.addEventListener(
-            "advertisementreceived",
-            event=>{
+document.getElementById(
+"scanStatus"
+).textContent =
+"Scanning...";
 
-                const id=
-                    event.device.id ||
-                    "unknown";
+renderSwarmStatus();
 
-                devices.set(id,{
-                    id,
-                    name:
-                        event.device.name ||
-                        "Unnamed Device",
-                    rssi:event.rssi,
-                    txPower:event.txPower,
-                    lastSeen:new Date()
-                        .toLocaleTimeString()
-                });
+log(
+"BLE scanning started."
+);
 
-                render();
+navigator.bluetooth.addEventListener(
+"advertisementreceived",
+event=>{
 
-                console.log(
-                    "Advertisement",
-                    event
-                );
-            }
-        );
+swarmState.advertisementReception=true;
 
-    }catch(err){
+renderSwarmStatus();
 
-        statusEl.textContent =
-            "Error: " + err.message;
+const id =
+event.device.id ||
+"unknown";
 
-        console.error(err);
-    }
+devices.set(id,{
+
+name:
+event.device.name ||
+"Unnamed Device",
+
+id,
+
+rssi:
+event.rssi,
+
+txPower:
+event.txPower ?? "-",
+
+lastSeen:
+new Date()
+.toLocaleTimeString()
+});
+
+renderDevices();
+
+log(
+`Advertisement: ${
+event.device.name ||
+"Unnamed"
+} RSSI=${event.rssi}`
+);
+
+});
+
+}catch(err){
+
+log(
+"ERROR: " +
+err.message
+);
+
+document.getElementById(
+"scanStatus"
+).textContent =
+err.message;
+}
 }
 
 document
 .getElementById("scanBtn")
 .addEventListener(
-    "click",
-    startScan
+"click",
+startScan
 );
+
+runDiagnostics();
+renderSwarmStatus();
+
+if(
+window.DeviceOrientationEvent &&
+typeof DeviceOrientationEvent.requestPermission ===
+"function"
+){
+
+log(
+"iOS-style orientation permission API detected."
+);
+}
+else{
+
+log(
+"Orientation permission not required or unsupported."
+);
+}
 
 </script>
 
